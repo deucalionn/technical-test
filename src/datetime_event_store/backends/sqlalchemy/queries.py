@@ -1,19 +1,21 @@
 import json
 from datetime import datetime
+
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
+
 from datetime_event_store.backends.sqlalchemy.models import EventRow
 from datetime_event_store.schemas import Event, EventType
 
 
 def event_to_row(event: Event) -> dict:
-    """Convert an event to a row.
-    Used to insert events into the database."""
-    """
+    """Serialize an ``Event`` for bulk insert into ``EventRow``.
+
     Args:
-        event: The event to convert.
+        event: Event to persist.
+
     Returns:
-        A dictionary representing the row.
+        Dict with keys ``at``, ``data`` (JSON string), and ``event_type``.
     """
     return {
         "at": event.at,
@@ -23,13 +25,13 @@ def event_to_row(event: Event) -> dict:
 
 
 def row_to_event(row: EventRow) -> Event:
-    """Convert a row to an event.
-    Used to retrieve events from the database."""
-    """
+    """Deserialize an ``EventRow`` into an ``Event``.
+
     Args:
-        row: The row to convert.
+        row: Database row to convert.
+
     Returns:
-        An event.
+        Domain event with parsed JSON payload.
     """
     return Event(
         at=row.at,
@@ -45,6 +47,11 @@ def build_get_events_query(
     limit: int | None,
     offset: int | None,
 ):
+    """Build a SELECT for events in ``[start, end)``.
+
+    Results are ordered by ``at`` then ``id`` ascending. Optional ``limit`` and
+    ``offset`` apply after filtering.
+    """
     stmt = (
         select(EventRow)
         .where(EventRow.at >= start, EventRow.at < end)
@@ -64,6 +71,7 @@ def build_get_events_query(
 
 
 def bulk_insert_events(session: Session, events: list[Event]) -> None:
+    """Insert events in a single statement. No-op when ``events`` is empty."""
     if not events:
         return
     session.execute(insert(EventRow), [event_to_row(event) for event in events])
@@ -77,6 +85,7 @@ def fetch_events(
     limit: int | None,
     offset: int | None,
 ) -> list[Event]:
+    """Load events from the database and map them to ``Event`` instances."""
     rows = session.scalars(
         build_get_events_query(start, end, event_type, limit, offset)
     ).all()
@@ -84,4 +93,5 @@ def fetch_events(
 
 
 def count_events(session: Session) -> int:
+    """Return the total row count in the ``events`` table."""
     return session.scalar(select(func.count()).select_from(EventRow)) or 0

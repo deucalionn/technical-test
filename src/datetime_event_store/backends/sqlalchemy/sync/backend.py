@@ -1,8 +1,10 @@
 from datetime import datetime
 from typing import Optional
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
+
 from datetime_event_store.backends.sqlalchemy.models import Base
 from datetime_event_store.backends.sqlalchemy.queries import (
     bulk_insert_events,
@@ -13,6 +15,17 @@ from datetime_event_store.schemas import Event, EventType
 
 
 class SqlAlchemyBackend:
+    """SQLAlchemy-backed persistent storage.
+
+    Works with any database supported by the given engine (SQLite, PostgreSQL,
+    etc.). Tables are created on startup via ``create_all``; use Alembic in
+    production if the schema evolves.
+
+    Args:
+        engine: SQLAlchemy engine or database URL string.
+        batch_size: Number of events inserted per transaction in ``store_events``.
+    """
+
     def __init__(
         self,
         engine: Engine | str,
@@ -24,12 +37,14 @@ class SqlAlchemyBackend:
             bind=self._engine,
             expire_on_commit=False,
         )
-        Base.metadata.create_all(self._engine, checkfirst=True) # ensure tables are created only if they don't exist
+        Base.metadata.create_all(self._engine, checkfirst=True)
 
     def store_event(self, event: Event) -> None:
+        """Persist a single event."""
         self.store_events([event])
 
     def store_events(self, events: list[Event]) -> None:
+        """Persist multiple events in batches of ``batch_size``."""
         for index in range(0, len(events), self._batch_size):
             chunk = events[index : index + self._batch_size]
             with self._session_factory() as session:
@@ -44,14 +59,31 @@ class SqlAlchemyBackend:
         limit: Optional[int] = 20,
         offset: Optional[int] = 0,
     ) -> list[Event]:
+        """Return events in ``[start, end)``, optionally filtered and paginated.
+
+        Args:
+            start: Inclusive lower bound.
+            end: Exclusive upper bound.
+            event_type: When set, only return events of this type.
+            limit: Maximum number of events to return. ``None`` for no limit.
+            offset: Number of matching events to skip (pagination).
+
+        Returns:
+            Events ordered by ``at`` then ``id`` ascending.
+        """
         with self._session_factory() as session:
             return fetch_events(session, start, end, event_type, limit, offset)
 
     def count_events(self) -> int:
+        """Return the total number of events stored in the database."""
         with self._session_factory() as session:
             return count_events(session)
 
     def seed_events(self, *events: Event) -> None:
+        """Insert events without going through the public store API.
+
+        Intended for tests only.
+        """
         with self._session_factory() as session:
             bulk_insert_events(session, list(events))
             session.commit()

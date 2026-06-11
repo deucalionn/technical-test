@@ -5,10 +5,16 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
-    pass
+    """SQLAlchemy declarative base for event storage models."""
 
 
 class EventRow(Base):
+    """ORM mapping for the ``events`` table.
+
+    The ``data`` column stores the event payload as a JSON string.
+    ``event_type`` stores the string value of the ``EventType`` enum.
+    """
+
     __tablename__ = "events"
     __table_args__ = (Index("idx_events_at", "at"),)
 
