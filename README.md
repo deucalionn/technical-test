@@ -2,7 +2,7 @@
 
 Implémentation du test technique iTrust : stockage et consultation d'événements horodatés.
 
-Temps passé : ~4 h
+Temps passé : ~4/5 h
 
 ## Run
 
@@ -27,7 +27,7 @@ Avant d'écrire du code, j'ai pris le temps d'analyser le sujet en lien avec le 
 Quelques choix guidés par ce contexte :
 
 - RabbitMQ / Publishers : RabbitMQ apparaît dans la fiche de poste. J'ai ajouté un `Publisher` Protocol optionnel. Après persistance, l'event peut être publié (ex. `RabbitMQPublisher`, stub pour l'instant). Le store reste utilisable sans broker.
-- SQLAlchemy + persistance : FastAPI et SQLAlchemy forment un duo courant. Un backend SQLAlchemy permet de persister les events (SQLite en dev, PostgreSQL en prod via l'URL d'engine) sans changer l'API du store.
+- SQLAlchemy + persistance : FastAPI et SQLAlchemy forment un duo courant dans la fiche de poste. J'ai ajouté un `SqlAlchemyBackend` pour persister les events (SQLite en dev, PostgreSQL en prod via l'URL d'engine) sans changer l'API du store.
 - Types d'events cybersécu : `EventType` inclut `AUTHENTICATION`, `FIREWALL`, `EDR`, `GENERIC`, en lien avec le métier.
 
 ## Architecture
@@ -49,17 +49,27 @@ src/datetime_event_store/
 
 Le design est modulaire : pour ajouter un backend (Redis, Elasticsearch, fichier…), il suffit d'implémenter le `Backend` Protocol (`store_event`, `store_events`, `get_events`).
 
-### Persistance : un backend par DB ou un wrapper ORM ?
+### Persistance : un backend par stack ORM
 
-La première chose que je me suis dit, c'est qu'il fallait de la persistance. J'ai donc naturellement pensé aux bases de données, et au départ à un backend par possibilité (`SqliteBackend`, `PostgresqlBackend`, voire MongoDB…). Puis je me suis rendu compte que SQLAlchemy couvre déjà SQLite, PostgreSQL et pas mal d'autres via l'URL de connexion. Un seul `SqlAlchemyBackend` suffit : on passe `sqlite:///…`, `postgresql://…`, etc., sans dupliquer la logique d'insert et de lecture.
+La première chose que je me suis dit, c'est qu'il fallait de la persistance. J'ai naturellement pensé à un backend par base (`SqliteBackend`, `PostgresqlBackend`, `MongoDBBackend`), d'autant que la fiche de poste mentionne PostgreSQL et MongoDB.
 
-### Modèle ORM : dans le package ou côté app ?
+En creusant, ma logique initiale était un peu verbeuse et pouvait être simplifiée en gérant différents ORMs plutôt que différentes DBs :
 
-Le modèle `EventRow` vit dans le package pour simplifier le livrable et le `create_all()` au démarrage. En production, une alternative serait un mixin SQLAlchemy côté application : l'app déclare sa propre table et le backend n'embarque pas le schéma. Les deux approches sont valides ; ici j'ai privilégié l'autonomie du package pour le test.
+- **SQL** (SQLite, PostgreSQL, …) → un seul `SqlAlchemyBackend` suffit : on passe `sqlite:///…`, `postgresql://…`, etc., sans dupliquer insert/lecture.
+- **MongoDB** → base NoSQL, pas couverte nativement par SQLAlchemy. On pourrait ajouter un `BeanieBackend`, équivalent de `SqlAlchemyBackend` mais pour MongoDB via Beanie.
 
-### Migrations
+Les deux implémenteraient le même `Backend` Protocol ; le store ne change pas, seul le backend branché change.
 
-Pas d'Alembic dans ce repo. Le `SqlAlchemyBackend` appelle `Base.metadata.create_all(checkfirst=True)`, pratique en dev/test mais insuffisant en prod si le schéma évolue. Alembic + migrations versionnées serait la suite logique (gérées côté app ou dans un package dédié).
+### Schéma et migrations
+
+**Dans ce repo (dev / test)** : le modèle `EventRow` vit dans le package et le `SqlAlchemyBackend` appelle `create_all(checkfirst=True)` au démarrage. Raccourci pour livrer quelque chose d'autonome, pas un choix prod.
+
+**Hypothèse prod** : le package ne possède plus le schéma et ne fait plus de DDL. Chaque backend ORM délègue la définition du modèle à l'app, tout en exposant la logique métier (insert, requêtes) :
+
+- **SQL (`SqlAlchemyBackend`)** : le package fournit un mixin SQLAlchemy (colonnes, index…) ; l'app déclare son modèle concret. Migrations Alembic côté app. Pas de `create_all` dans le backend.
+- **MongoDB (`BeanieBackend`)** : même idée avec un document Beanie de base ; l'app déclare sa collection. Indexes et évolution du schéma gérés côté app (Beanie n'utilise pas Alembic).
+
+Dans les deux cas : le `Backend` Protocol reste l'interface, seule l'implémentation change selon la stack.
 
 ## Choix de conception
 
@@ -115,12 +125,12 @@ L'event n'est publié que s'il a été stocké avec succès. En cas d'échec DB,
 ### Extensions
 
 
-| Méthode / param                       | Motivation                                |
-| ------------------------------------- | ----------------------------------------- |
-| `store_events(events)`                | Bulk insert par batch (voir Batch insert) |
-| `get_events(..., event_type=…)`       | Filtrage par type d'event                 |
-| `get_events(..., limit=20, offset=0)` | Pagination pour limiter la charge         |
-| `publisher: Publisher | None`         | Publication optionnelle post-persistance  |
+| Méthode / param | Motivation |
+| --- | --- |
+| `store_events(events)` | Bulk insert par batch (voir Batch insert) |
+| `get_events(..., event_type=…)` | Filtrage par type d'event |
+| `get_events(..., limit=20, offset=0)` | Pagination pour limiter la charge |
+| `publisher` (optionnel) | Au cas où : la fiche de poste mentionnait RabbitMQ. Publication optionnelle post-persistance |
 
 
 ### Modèle `Event`
