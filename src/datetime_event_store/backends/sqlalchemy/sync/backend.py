@@ -15,15 +15,12 @@ from datetime_event_store.schemas import Event, EventType
 
 
 class SqlAlchemyBackend:
-    """SQLAlchemy-backed persistent storage.
+    """SQLAlchemy-backed persistent storage for SQL databases.
 
-    Works with any database supported by the given engine (SQLite, PostgreSQL,
-    etc.). Tables are created on startup via ``create_all``; use Alembic in
-    production if the schema evolves.
-
-    Args:
-        engine: SQLAlchemy engine or database URL string.
-        batch_size: Number of events inserted per transaction in ``store_events``.
+    Works with any relational database supported by the given engine (SQLite,
+    PostgreSQL, etc.). For this test, tables are created on startup via
+    ``create_all``. In production, the app would own the SQLAlchemy model
+    (mixin + Alembic) and this backend would not run DDL.
     """
 
     def __init__(
@@ -31,6 +28,12 @@ class SqlAlchemyBackend:
         engine: Engine | str,
         batch_size: int = 2000,
     ) -> None:
+        """Configure the backend.
+
+        Args:
+            engine: SQLAlchemy engine or database URL string.
+            batch_size: Number of events inserted per transaction in ``store_events``.
+        """
         self._engine = create_engine(engine) if isinstance(engine, str) else engine
         self._batch_size = batch_size
         self._session_factory = sessionmaker(
