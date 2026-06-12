@@ -16,8 +16,14 @@ uv run pytest
 # Exemple in-memory (10 000 events)
 uv run python example_in_memory.py
 
+# Exemple in-memory avec store_events par batch
+uv run python example_in_memory_batched.py
+
 # Exemple SQLAlchemy / SQLite (crée events.db)
 uv run python example_sqlalchemy.py
+
+# Exemple SQLAlchemy avec store_events par batch (crée events_batched.db)
+uv run python example_sqlalchemy_batched.py
 ```
 
 ## Contexte & approche
